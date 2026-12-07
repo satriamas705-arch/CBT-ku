@@ -1,0 +1,15 @@
+{
+  "name": "smart-cbt-enterprise",
+  "version": "1.0.0",
+  "description": "Aplikasi Computer Based Test (CBT) Modern dengan Multi-Role Login, Analisis Butir Soal, Rekap Nilai, dan Backup JSON/SQL",
+  "main": "server.js",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node -c server.js",
+    "lint": "node -c server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
