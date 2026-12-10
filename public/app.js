@@ -225,8 +225,8 @@
           <div class="login-brand">
             <div>
               <div class="login-logos">
-                ${logoKiri ? `<img src="${esc(logoKiri)}" alt="Logo Instansi" />` : ''}
-                ${logoKanan ? `<img src="${esc(logoKanan)}" alt="Logo CBT" />` : ''}
+                ${logoKiri ? `<img src="${esc(logoKiri)}" alt="Logo Pemda" title="Logo Pemda" />` : '<span></span>'}
+                ${logoKanan ? `<img src="${esc(logoKanan)}" alt="Logo Sekolah" title="Logo Sekolah" />` : '<span></span>'}
               </div>
               <h1 style="margin:0 0 8px;font-size:1.55rem;">${esc(cfg.nama_sekolah || 'SmartCBT Enterprise')}</h1>
               <p style="margin:0;opacity:0.9;font-size:0.95rem;">${esc(cfg.nama_tes || 'Computer Based Test & Analisis Butir Soal')}</p>
@@ -338,18 +338,20 @@
 
   function renderAppShell(contentHtml) {
     const cfg = state.pengaturan;
-    const logo = cfg.logo_kiri || state.defaults.logo_kiri || '';
+    const logoPemda = cfg.logo_kiri || state.defaults.logo_kiri || '';
+    const logoSekolah = cfg.logo_kanan || state.defaults.logo_kanan || '';
     const navItems = getNavItems();
 
     return `
       <div class="app-shell">
         <header class="topbar no-print">
           <div class="topbar-left">
-            ${logo ? `<img class="topbar-logo" src="${esc(logo)}" alt="Logo" />` : ''}
+            ${logoPemda ? `<img class="topbar-logo" src="${esc(logoPemda)}" alt="Logo Pemda" title="Logo Pemda" />` : ''}
             <div>
               <div class="topbar-title">${esc(cfg.nama_sekolah || 'SmartCBT Enterprise')}</div>
               <div class="topbar-sub">${esc(state.user.name)} &bull; ${esc(state.user.role.toUpperCase())}${state.user.kelas ? ` (${esc(state.user.kelas)})` : ''}</div>
             </div>
+            ${logoSekolah ? `<img class="topbar-logo" src="${esc(logoSekolah)}" alt="Logo Sekolah" title="Logo Sekolah" />` : ''}
           </div>
           <div class="topbar-right">
             <button class="btn btn-sm" id="theme-toggle-btn">${state.theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}</button>
@@ -632,6 +634,8 @@
     document.getElementById('btn-print-cards').onclick = () => {
       const siswaList = state.users.filter(u => u.role === 'siswa');
       const cfg = state.pengaturan;
+      const logoPemda = cfg.logo_kiri || state.defaults.logo_kiri || '';
+      const logoSekolah = cfg.logo_kanan || state.defaults.logo_kanan || '';
       openModal('Kartu Peserta Ujian CBT', `
         <div class="no-print mb-2 flex-row" style="justify-content:space-between;">
           <span class="text-sm text-muted">Total ${siswaList.length} kartu peserta</span>
@@ -640,9 +644,13 @@
         <div class="cards-print-grid">
           ${siswaList.map(s => `
             <div class="peserta-card">
-              <div style="border-bottom:1.5px solid #0f172a;padding-bottom:4px;margin-bottom:6px;text-align:center;">
-                <strong>${esc(cfg.nama_sekolah || 'SEKOLAH')}</strong><br/>
-                <span style="font-size:0.75rem;">KARTU PESERTA UJIAN CBT</span>
+              <div style="border-bottom:1.5px solid #0f172a;padding-bottom:6px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:center;">
+                ${logoPemda ? `<img src="${esc(logoPemda)}" alt="Logo Pemda" style="width:36px;height:36px;object-fit:contain;" />` : '<span></span>'}
+                <div>
+                  <strong>${esc(cfg.nama_sekolah || 'SEKOLAH')}</strong><br/>
+                  <span style="font-size:0.75rem;">KARTU PESERTA UJIAN CBT</span>
+                </div>
+                ${logoSekolah ? `<img src="${esc(logoSekolah)}" alt="Logo Sekolah" style="width:36px;height:36px;object-fit:contain;" />` : '<span></span>'}
               </div>
               <div><strong>Nama:</strong> ${esc(s.name)}</div>
               <div><strong>NIS:</strong> ${esc(s.nip_nis || '-')} &bull; <strong>Kelas:</strong> ${esc(s.kelas || '-')}</div>
@@ -1514,10 +1522,41 @@
   // ============================================================================
   function renderPengaturan() {
     const c = state.pengaturan;
+    const logoKiri = c.logo_kiri || state.defaults.logo_kiri || '';
+    const logoKanan = c.logo_kanan || state.defaults.logo_kanan || '';
     return `
       <div class="card">
-        <h2 class="card-title mb-2">Pengaturan Instansi & Keamanan Anti-Cheat</h2>
+        <h2 class="card-title mb-2">Pengaturan Instansi, Logo & Keamanan Anti-Cheat</h2>
+        <div class="kop-preview">
+          <img id="kop-prev-kiri" src="${esc(logoKiri)}" alt="Logo Pemda (Kiri)" />
+          <div>
+            <div style="font-weight:800;font-size:1.05rem;">${esc(c.nama_sekolah || 'NAMA SEKOLAH')}</div>
+            <div class="text-sm">${esc(c.nama_tes || 'NAMA PENILAIAN')}</div>
+            <div class="text-sm text-muted">${esc(c.alamat_sekretariat || '')}</div>
+          </div>
+          <img id="kop-prev-kanan" src="${esc(logoKanan)}" alt="Logo Sekolah (Kanan)" />
+        </div>
         <form id="pengaturan-form">
+          <div class="form-grid">
+            <div class="img-upload-box">
+              <label style="display:block;font-weight:700;font-size:0.86rem;margin-bottom:6px;">Logo Pemda (Kiri)</label>
+              <div class="flex-row">
+                <input type="file" accept="image/*" id="upload-logo-kiri" />
+                <button type="button" class="btn btn-sm" id="reset-logo-kiri">Reset Default</button>
+              </div>
+              <input class="form-control mt-2" name="logo_kiri" id="input-logo-kiri" value="${esc(logoKiri)}" placeholder="URL atau Data URI Logo Pemda..." />
+              <img id="prev-logo-kiri" src="${esc(logoKiri)}" class="img-preview" style="max-height:90px;" alt="Preview Logo Pemda" />
+            </div>
+            <div class="img-upload-box">
+              <label style="display:block;font-weight:700;font-size:0.86rem;margin-bottom:6px;">Logo Sekolah (Kanan)</label>
+              <div class="flex-row">
+                <input type="file" accept="image/*" id="upload-logo-kanan" />
+                <button type="button" class="btn btn-sm" id="reset-logo-kanan">Reset Default</button>
+              </div>
+              <input class="form-control mt-2" name="logo_kanan" id="input-logo-kanan" value="${esc(logoKanan)}" placeholder="URL atau Data URI Logo Sekolah..." />
+              <img id="prev-logo-kanan" src="${esc(logoKanan)}" class="img-preview" style="max-height:90px;" alt="Preview Logo Sekolah" />
+            </div>
+          </div>
           <div class="form-grid">
             <div class="form-group"><label>Nama Sekolah / Instansi</label><input class="form-control" name="nama_sekolah" value="${esc(c.nama_sekolah || '')}" /></div>
             <div class="form-group"><label>Nama Penilaian / Tes</label><input class="form-control" name="nama_tes" value="${esc(c.nama_tes || '')}" /></div>
@@ -1543,6 +1582,36 @@
   }
 
   function bindPengaturanEvents() {
+    const wireLogo = (fileId, inputId, prevId, kopPrevId, resetId, defaultVal) => {
+      const fileEl = document.getElementById(fileId);
+      const inputEl = document.getElementById(inputId);
+      const prevEl = document.getElementById(prevId);
+      const kopPrevEl = document.getElementById(kopPrevId);
+      const resetEl = document.getElementById(resetId);
+
+      const syncPreview = (val) => {
+        inputEl.value = val;
+        if (prevEl) prevEl.src = val || defaultVal;
+        if (kopPrevEl) kopPrevEl.src = val || defaultVal;
+      };
+
+      fileEl.onchange = (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => syncPreview(String(reader.result || ''));
+        reader.readAsDataURL(f);
+      };
+      inputEl.oninput = (e) => syncPreview(e.target.value.trim());
+      resetEl.onclick = () => {
+        fileEl.value = '';
+        syncPreview(defaultVal);
+      };
+    };
+
+    wireLogo('upload-logo-kiri', 'input-logo-kiri', 'prev-logo-kiri', 'kop-prev-kiri', 'reset-logo-kiri', state.defaults.logo_kiri || '');
+    wireLogo('upload-logo-kanan', 'input-logo-kanan', 'prev-logo-kanan', 'kop-prev-kanan', 'reset-logo-kanan', state.defaults.logo_kanan || '');
+
     document.getElementById('pengaturan-form').onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);

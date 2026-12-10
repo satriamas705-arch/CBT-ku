@@ -92,17 +92,39 @@ button, input, select, textarea {
 .login-logos {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 14px;
   margin-bottom: 18px;
 }
 
 .login-logos img {
-  width: 56px;
-  height: 56px;
+  width: 58px;
+  height: 58px;
   object-fit: contain;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   padding: 4px;
+}
+
+.kop-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-bottom: 3px double var(--text);
+  border-radius: 8px 8px 0 0;
+  background: var(--surface-2);
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.kop-preview img {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .login-form-side {
