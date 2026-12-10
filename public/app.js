@@ -850,15 +850,25 @@
   // ============================================================================
   // BANK SOAL
   // ============================================================================
+  function getTipeLabel(tipe) {
+    if (tipe === 'pg_kompleks') return 'PG KOMPLEKS (>1 JAWABAN)';
+    if (tipe === 'menjodohkan') return 'MENJODOHKAN';
+    if (tipe === 'bs_3') return 'B-S BERTINGKAT (3 PERNYATAAN)';
+    return 'PILIHAN GANDA';
+  }
+
   function renderSoal() {
     return `
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">Bank Soal</h2>
           <div class="flex-row">
-            <select class="form-control" style="width:auto;max-width:340px;" id="soal-jadwal-select">
+            <select class="form-control" style="width:auto;max-width:300px;" id="soal-jadwal-select">
               ${state.jadwal.map(j => `<option value="${j.id}" ${String(j.id) === String(state.selectedJadwalId) ? 'selected' : ''}>${esc(j.nama_ujian)}</option>`).join('')}
             </select>
+            <button class="btn" id="btn-dl-word-tpl">Template MS Word (.docx)</button>
+            <button class="btn btn-success" id="btn-import-word">Impor MS Word (.docx)</button>
+            <button class="btn" id="btn-export-word">Export Word (.docx)</button>
             <button class="btn btn-primary" id="btn-add-soal">+ Tambah Butir Soal</button>
           </div>
         </div>
@@ -868,7 +878,7 @@
               <div class="card-header" style="margin-bottom:8px;">
                 <div class="flex-row">
                   <strong>No. ${idx + 1}</strong>
-                  <span class="badge badge-primary">${esc(q.tipe.toUpperCase())}</span>
+                  <span class="badge badge-primary">${esc(getTipeLabel(q.tipe))}</span>
                   <span class="badge badge-success">Kunci: ${esc(q.kunci_jawaban)}</span>
                   <span class="text-sm text-muted">Bobot: ${q.bobot}</span>
                 </div>
@@ -877,14 +887,15 @@
                   <button class="btn btn-sm btn-danger btn-del-soal" data-id="${q.id}">Hapus</button>
                 </div>
               </div>
-              <div style="margin-bottom:8px;">${esc(q.pertanyaan)}</div>
+              ${q.extra_parsed?.stimulus ? `<div class="stimulus-box text-sm"><strong>Pernyataan:</strong><br/>${esc(q.extra_parsed.stimulus)}</div>` : ''}
               ${q.gambar ? `<img src="${esc(q.gambar)}" alt="Gambar Soal" style="max-width:340px;border-radius:6px;margin-bottom:8px;display:block;" />` : ''}
+              <div style="margin-bottom:8px;font-weight:500;">${esc(q.pertanyaan)}</div>
               <div class="text-sm text-muted">
                 ${q.tipe === 'menjodohkan' && q.extra_parsed?.premis ? `
                   <div><strong>Premis:</strong> ${q.extra_parsed.premis.map((p, i) => `${i + 1}. ${esc(p)}`).join(' | ')}</div>
                   <div><strong>Pasangan:</strong> ${(q.extra_parsed.pasangan || []).map((p, i) => `${String.fromCharCode(65 + i)}. ${esc(p)}`).join(' | ')}</div>
                 ` : q.tipe === 'bs_3' && q.extra_parsed?.mode === 'pernyataan' ? `
-                  ${(q.extra_parsed.pernyataan || []).map((p, i) => `<div>${i + 1}. ${esc(p)}</div>`).join('')}
+                  ${(q.extra_parsed.pernyataan || []).map((p, i) => `<div><strong>P${i + 1}.</strong> ${esc(p)}</div>`).join('')}
                 ` : `
                   ${['a', 'b', 'c', 'd', 'e'].slice(0, q.jumlah_opsi || 5).map(l => q['opsi_' + l] ? `<div><strong>${l.toUpperCase()}.</strong> ${esc(q['opsi_' + l])}</div>` : '').join('')}
                 `}
@@ -897,52 +908,375 @@
 
   function showSoalModal(existing = null) {
     const extra = existing?.extra_parsed || {};
+    const draft = {
+      tipe: existing?.tipe || 'pg',
+      jumlah_opsi: existing?.jumlah_opsi || 5,
+      bobot: existing?.bobot ?? 10,
+      stimulus: extra.stimulus || '',
+      gambar: existing?.gambar || '',
+      pertanyaan: existing?.pertanyaan || '',
+      pembahasan: existing?.pembahasan || '',
+      opsi: {
+        A: existing?.opsi_a || '',
+        B: existing?.opsi_b || '',
+        C: existing?.opsi_c || '',
+        D: existing?.opsi_d || '',
+        E: existing?.opsi_e || ''
+      },
+      kunci: existing?.kunci_jawaban || 'A',
+      bsMode: extra.mode || 'pernyataan',
+      bsPernyataan: [
+        (extra.pernyataan && extra.pernyataan[0]) || existing?.opsi_a || '',
+        (extra.pernyataan && extra.pernyataan[1]) || existing?.opsi_b || '',
+        (extra.pernyataan && extra.pernyataan[2]) || existing?.opsi_c || ''
+      ],
+      bsKunci: ['B', 'S', 'B'],
+      matchRows: []
+    };
+
+    if (draft.tipe === 'bs_3' && draft.bsMode === 'pernyataan') {
+      const kMap = {};
+      String(draft.kunci).split(',').forEach(p => {
+        const [k, v] = p.split(':');
+        if (k && v) kMap[Number(k) - 1] = v.trim().toUpperCase();
+      });
+      draft.bsKunci = [kMap[0] || 'B', kMap[1] || 'B', kMap[2] || 'B'];
+    }
+
+    if (Array.isArray(extra.premis) && extra.premis.length > 0) {
+      const kMap = {};
+      String(draft.kunci).split(',').forEach(p => {
+        const [k, v] = p.split(':');
+        if (k && v) kMap[Number(k) - 1] = v.trim().toUpperCase();
+      });
+      draft.matchRows = extra.premis.map((pr, idx) => ({
+        premis: pr,
+        pasangan: (extra.pasangan && extra.pasangan[idx]) || '',
+        kunci: kMap[idx] || String.fromCharCode(65 + idx)
+      }));
+    } else {
+      draft.matchRows = [
+        { premis: '', pasangan: '', kunci: 'A' },
+        { premis: '', pasangan: '', kunci: 'B' },
+        { premis: '', pasangan: '', kunci: 'C' }
+      ];
+    }
+
     openModal(existing ? 'Edit Butir Soal' : 'Tambah Butir Soal', `
       <form id="soal-form">
         <div class="form-grid">
           <div class="form-group">
-            <label>Tipe Soal</label>
+            <label>Jenis / Tipe Soal</label>
             <select class="form-control" name="tipe" id="soal-tipe-sel">
-              <option value="pg" ${existing?.tipe === 'pg' ? 'selected' : ''}>Pilihan Ganda (PG)</option>
-              <option value="pg_kompleks" ${existing?.tipe === 'pg_kompleks' ? 'selected' : ''}>PG Kompleks (Multi Jawaban)</option>
-              <option value="menjodohkan" ${existing?.tipe === 'menjodohkan' ? 'selected' : ''}>Menjodohkan</option>
-              <option value="bs_3" ${existing?.tipe === 'bs_3' ? 'selected' : ''}>Benar / Salah (3 Pernyataan atau 3 Opsi)</option>
+              <option value="pg" ${draft.tipe === 'pg' ? 'selected' : ''}>Pilihan Ganda (PG)</option>
+              <option value="pg_kompleks" ${draft.tipe === 'pg_kompleks' ? 'selected' : ''}>PG Kompleks (Lebih dari 1 Jawaban)</option>
+              <option value="menjodohkan" ${draft.tipe === 'menjodohkan' ? 'selected' : ''}>Menjodohkan</option>
+              <option value="bs_3" ${draft.tipe === 'bs_3' ? 'selected' : ''}>B-S Bertingkat (1 Soal 3 Pernyataan B-S)</option>
             </select>
           </div>
-          <div class="form-group"><label>Jumlah Opsi (3-5)</label><input class="form-control" type="number" min="3" max="5" name="jumlah_opsi" value="${existing?.jumlah_opsi ?? 5}" /></div>
-          <div class="form-group"><label>Bobot Nilai</label><input class="form-control" type="number" name="bobot" value="${existing?.bobot ?? 10}" /></div>
-          <div class="form-group"><label>Kunci Jawaban</label><input class="form-control" name="kunci_jawaban" required value="${esc(existing?.kunci_jawaban || 'A')}" placeholder="A | A,C | 1:B,2:A,3:C | 1:B,2:S,3:B" /></div>
+          <div class="form-group" id="wrap-jumlah-opsi">
+            <label>Jumlah Opsi (3 - 5)</label>
+            <select class="form-control" id="soal-jml-opsi">
+              ${[3, 4, 5].map(n => `<option value="${n}" ${Number(draft.jumlah_opsi) === n ? 'selected' : ''}>${n} Opsi</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Bobot Nilai</label>
+            <input class="form-control" type="number" id="soal-bobot" value="${draft.bobot}" />
+          </div>
         </div>
-        <div class="form-group"><label>Pertanyaan</label><textarea class="form-control" name="pertanyaan" required>${esc(existing?.pertanyaan || '')}</textarea></div>
-        <div class="form-group"><label>URL / Data URI Gambar (Opsional)</label><input class="form-control" name="gambar" value="${esc(existing?.gambar || '')}" /></div>
-        <div class="form-grid">
-          <div class="form-group"><label>Opsi A / Pernyataan 1</label><input class="form-control" name="opsi_a" value="${esc(existing?.opsi_a || '')}" /></div>
-          <div class="form-group"><label>Opsi B / Pernyataan 2</label><input class="form-control" name="opsi_b" value="${esc(existing?.opsi_b || '')}" /></div>
-          <div class="form-group"><label>Opsi C / Pernyataan 3</label><input class="form-control" name="opsi_c" value="${esc(existing?.opsi_c || '')}" /></div>
-          <div class="form-group"><label>Opsi D</label><input class="form-control" name="opsi_d" value="${esc(existing?.opsi_d || '')}" /></div>
-          <div class="form-group"><label>Opsi E</label><input class="form-control" name="opsi_e" value="${esc(existing?.opsi_e || '')}" /></div>
-        </div>
+
         <div class="form-group">
-          <label>Extra Data JSON (untuk Menjodohkan / BS-3 Pernyataan)</label>
-          <textarea class="form-control" name="extra_data">${esc(JSON.stringify(extra))}</textarea>
+          <label>1. Pernyataan / Stimulus (Opsional — tampil di atas gambar)</label>
+          <textarea class="form-control" id="soal-stimulus" placeholder="Tulis wacana, stimulus, atau pernyataan pengantar di sini...">${esc(draft.stimulus)}</textarea>
         </div>
-        <div class="form-group"><label>Pembahasan</label><textarea class="form-control" name="pembahasan">${esc(existing?.pembahasan || '')}</textarea></div>
-        <div class="flex-row" style="justify-content:flex-end;"><button class="btn btn-primary" type="submit">Simpan Soal</button></div>
+
+        <div class="img-upload-box">
+          <label style="display:block;font-weight:600;font-size:0.84rem;margin-bottom:6px;">2. Gambar Soal (Upload File atau URL — tampil setelah pernyataan)</label>
+          <div class="flex-row">
+            <input type="file" accept="image/*" id="soal-img-file" />
+            <button type="button" class="btn btn-sm btn-danger" id="soal-img-clear" style="${draft.gambar ? '' : 'display:none;'}">Hapus Gambar</button>
+          </div>
+          <input class="form-control mt-2" id="soal-img-url" value="${esc(draft.gambar)}" placeholder="Atau tempel URL / Data URI gambar..." />
+          <div id="soal-img-preview-wrap">
+            ${draft.gambar ? `<img src="${esc(draft.gambar)}" class="img-preview" alt="Preview Gambar" />` : ''}
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>3. Soal / Pertanyaan Inti</label>
+          <textarea class="form-control" id="soal-pertanyaan" required placeholder="Tulis pertanyaan inti di sini...">${esc(draft.pertanyaan)}</textarea>
+        </div>
+
+        <div class="form-group">
+          <label>4. Pilihan Jawaban & Kunci Jawaban</label>
+          <div id="soal-dynamic-options" style="border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--surface-2);"></div>
+        </div>
+
+        <div class="form-group">
+          <label>Pembahasan (Opsional)</label>
+          <textarea class="form-control" id="soal-pembahasan">${esc(draft.pembahasan)}</textarea>
+        </div>
+
+        <div class="flex-row" style="justify-content:flex-end;">
+          <button class="btn btn-primary" type="submit">Simpan Butir Soal</button>
+        </div>
       </form>
     `, (body) => {
+      const tipeSel = body.querySelector('#soal-tipe-sel');
+      const jmlOpsiWrap = body.querySelector('#wrap-jumlah-opsi');
+      const jmlOpsiSel = body.querySelector('#soal-jml-opsi');
+      const dynArea = body.querySelector('#soal-dynamic-options');
+      const imgFile = body.querySelector('#soal-img-file');
+      const imgUrl = body.querySelector('#soal-img-url');
+      const imgClear = body.querySelector('#soal-img-clear');
+      const imgPreviewWrap = body.querySelector('#soal-img-preview-wrap');
+
+      const updateImgPreview = (val) => {
+        draft.gambar = val.trim();
+        imgUrl.value = draft.gambar;
+        imgClear.style.display = draft.gambar ? '' : 'none';
+        imgPreviewWrap.innerHTML = draft.gambar ? `<img src="${esc(draft.gambar)}" class="img-preview" alt="Preview Gambar" />` : '';
+      };
+
+      imgFile.onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => updateImgPreview(String(reader.result || ''));
+        reader.readAsDataURL(file);
+      };
+      imgUrl.oninput = (e) => updateImgPreview(e.target.value);
+      imgClear.onclick = () => {
+        imgFile.value = '';
+        updateImgPreview('');
+      };
+
+      const renderDynamicOptions = () => {
+        const tipe = tipeSel.value;
+        draft.tipe = tipe;
+        jmlOpsiWrap.style.display = (tipe === 'pg' || tipe === 'pg_kompleks') ? '' : 'none';
+
+        if (tipe === 'pg' || tipe === 'pg_kompleks') {
+          const count = Number(jmlOpsiSel.value || 5);
+          draft.jumlah_opsi = count;
+          const letters = ['A', 'B', 'C', 'D', 'E'].slice(0, count);
+          const chosenKeys = new Set(String(draft.kunci || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean));
+          if (tipe === 'pg' && chosenKeys.size === 0) chosenKeys.add('A');
+
+          dynArea.innerHTML = `
+            <div class="text-sm text-muted mb-2">
+              ${tipe === 'pg' ? 'Pilih 1 kunci jawaban benar.' : 'Centang semua kunci jawaban benar (bisa lebih dari 1).'}
+            </div>
+            ${letters.map(l => `
+              <div class="flex-row mb-2" style="align-items:center;">
+                <label style="min-width:74px;margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input type="${tipe === 'pg' ? 'radio' : 'checkbox'}" name="dyn_kunci" class="dyn-kunci-input" value="${l}" ${chosenKeys.has(l) ? 'checked' : ''} />
+                  <strong>Opsi ${l}</strong>
+                </label>
+                <input class="form-control dyn-opsi-input" style="flex:1;" data-letter="${l}" value="${esc(draft.opsi[l] || '')}" placeholder="Isi teks pilihan ${l}..." />
+              </div>
+            `).join('')}
+          `;
+          dynArea.querySelectorAll('.dyn-opsi-input').forEach(inp => {
+            inp.oninput = () => { draft.opsi[inp.dataset.letter] = inp.value; };
+          });
+          dynArea.querySelectorAll('.dyn-kunci-input').forEach(inp => {
+            inp.onchange = () => {
+              const checked = [...dynArea.querySelectorAll('.dyn-kunci-input:checked')].map(c => c.value);
+              draft.kunci = checked.join(',');
+            };
+          });
+          return;
+        }
+
+        if (tipe === 'menjodohkan') {
+          const letters = draft.matchRows.map((_, i) => String.fromCharCode(65 + i));
+          dynArea.innerHTML = `
+            <div class="flex-row mb-2" style="justify-content:space-between;">
+              <span class="text-sm text-muted">Isi Premis (kiri), Pasangan (kanan), dan Kunci pasangannya.</span>
+              <button type="button" class="btn btn-sm" id="btn-add-match-row" ${draft.matchRows.length >= 5 ? 'disabled' : ''}>+ Tambah Pasangan</button>
+            </div>
+            ${draft.matchRows.map((row, idx) => `
+              <div class="dynamic-row">
+                <input class="form-control match-premis" data-idx="${idx}" value="${esc(row.premis)}" placeholder="Premis ${idx + 1}" />
+                <input class="form-control match-pasangan" data-idx="${idx}" value="${esc(row.pasangan)}" placeholder="Pasangan ${String.fromCharCode(65 + idx)}" />
+                <select class="form-control match-kunci" data-idx="${idx}">
+                  ${letters.map(l => `<option value="${l}" ${row.kunci === l ? 'selected' : ''}>${idx + 1} &rarr; ${l}</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-sm btn-danger match-del" data-idx="${idx}" ${draft.matchRows.length <= 2 ? 'disabled' : ''}>Hapus</button>
+              </div>
+            `).join('')}
+          `;
+          dynArea.querySelectorAll('.match-premis').forEach(inp => {
+            inp.oninput = () => { draft.matchRows[Number(inp.dataset.idx)].premis = inp.value; };
+          });
+          dynArea.querySelectorAll('.match-pasangan').forEach(inp => {
+            inp.oninput = () => { draft.matchRows[Number(inp.dataset.idx)].pasangan = inp.value; };
+          });
+          dynArea.querySelectorAll('.match-kunci').forEach(sel => {
+            sel.onchange = () => { draft.matchRows[Number(sel.dataset.idx)].kunci = sel.value; };
+          });
+          dynArea.querySelectorAll('.match-del').forEach(btn => {
+            btn.onclick = () => {
+              draft.matchRows.splice(Number(btn.dataset.idx), 1);
+              renderDynamicOptions();
+            };
+          });
+          const addBtn = dynArea.querySelector('#btn-add-match-row');
+          if (addBtn) {
+            addBtn.onclick = () => {
+              const nextLetter = String.fromCharCode(65 + draft.matchRows.length);
+              draft.matchRows.push({ premis: '', pasangan: '', kunci: nextLetter });
+              renderDynamicOptions();
+            };
+          }
+          return;
+        }
+
+        if (tipe === 'bs_3') {
+          dynArea.innerHTML = `
+            <div class="text-sm text-muted mb-2">B-S Bertingkat: 1 soal terdiri dari 3 pernyataan, masing-masing bernilai Benar (B) atau Salah (S).</div>
+            ${[0, 1, 2].map(idx => `
+              <div class="bs-editor-row">
+                <strong>P${idx + 1}.</strong>
+                <input class="form-control bs-stmt-input" data-idx="${idx}" value="${esc(draft.bsPernyataan[idx] || '')}" placeholder="Tulis pernyataan ke-${idx + 1}..." required />
+                <div class="flex-row">
+                  <label style="cursor:pointer;"><input type="radio" name="bs_kunci_${idx}" class="bs-kunci-radio" data-idx="${idx}" value="B" ${draft.bsKunci[idx] !== 'S' ? 'checked' : ''} /> Benar (B)</label>
+                  <label style="cursor:pointer;"><input type="radio" name="bs_kunci_${idx}" class="bs-kunci-radio" data-idx="${idx}" value="S" ${draft.bsKunci[idx] === 'S' ? 'checked' : ''} /> Salah (S)</label>
+                </div>
+              </div>
+            `).join('')}
+          `;
+          dynArea.querySelectorAll('.bs-stmt-input').forEach(inp => {
+            inp.oninput = () => { draft.bsPernyataan[Number(inp.dataset.idx)] = inp.value; };
+          });
+          dynArea.querySelectorAll('.bs-kunci-radio').forEach(r => {
+            r.onchange = () => { draft.bsKunci[Number(r.dataset.idx)] = r.value; };
+          });
+        }
+      };
+
+      tipeSel.onchange = renderDynamicOptions;
+      jmlOpsiSel.onchange = renderDynamicOptions;
+      renderDynamicOptions();
+
       body.querySelector('#soal-form').onsubmit = async (e) => {
         e.preventDefault();
-        const payload = Object.fromEntries(new FormData(e.target).entries());
-        payload.jadwal_id = Number(state.selectedJadwalId);
-        try {
-          payload.extra_data = JSON.parse(payload.extra_data || '{}');
-        } catch {
-          return toast('Format Extra Data JSON tidak valid.', 'error');
+        const tipe = tipeSel.value;
+        const stimulus = body.querySelector('#soal-stimulus').value.trim();
+        const pertanyaan = body.querySelector('#soal-pertanyaan').value.trim();
+        const pembahasan = body.querySelector('#soal-pembahasan').value.trim();
+        const bobot = Number(body.querySelector('#soal-bobot').value || 10);
+
+        const extra_data = {};
+        if (stimulus) extra_data.stimulus = stimulus;
+
+        let jumlah_opsi = Number(jmlOpsiSel.value || 5);
+        let opsi_a = '', opsi_b = '', opsi_c = '', opsi_d = '', opsi_e = '';
+        let kunci_jawaban = '';
+
+        if (tipe === 'pg' || tipe === 'pg_kompleks') {
+          opsi_a = draft.opsi.A || '';
+          opsi_b = draft.opsi.B || '';
+          opsi_c = draft.opsi.C || '';
+          opsi_d = draft.opsi.D || '';
+          opsi_e = draft.opsi.E || '';
+          const checked = [...dynArea.querySelectorAll('.dyn-kunci-input:checked')].map(c => c.value);
+          kunci_jawaban = checked.join(',');
+          if (!kunci_jawaban) return toast('Pilih minimal 1 kunci jawaban!', 'error');
+        } else if (tipe === 'menjodohkan') {
+          extra_data.premis = draft.matchRows.map(r => r.premis.trim());
+          extra_data.pasangan = draft.matchRows.map(r => r.pasangan.trim());
+          if (extra_data.premis.some(x => !x) || extra_data.pasangan.some(x => !x)) {
+            return toast('Semua premis dan pasangan menjodohkan wajib diisi!', 'error');
+          }
+          jumlah_opsi = draft.matchRows.length;
+          opsi_a = extra_data.pasangan[0] || '';
+          opsi_b = extra_data.pasangan[1] || '';
+          opsi_c = extra_data.pasangan[2] || '';
+          opsi_d = extra_data.pasangan[3] || '';
+          opsi_e = extra_data.pasangan[4] || '';
+          kunci_jawaban = draft.matchRows.map((r, i) => `${i + 1}:${r.kunci}`).join(',');
+        } else if (tipe === 'bs_3') {
+          extra_data.mode = 'pernyataan';
+          extra_data.pernyataan = draft.bsPernyataan.map(s => s.trim());
+          if (extra_data.pernyataan.some(x => !x)) {
+            return toast('Ketiga pernyataan B-S bertingkat wajib diisi!', 'error');
+          }
+          jumlah_opsi = 3;
+          opsi_a = extra_data.pernyataan[0];
+          opsi_b = extra_data.pernyataan[1];
+          opsi_c = extra_data.pernyataan[2];
+          kunci_jawaban = `1:${draft.bsKunci[0] || 'B'},2:${draft.bsKunci[1] || 'B'},3:${draft.bsKunci[2] || 'B'}`;
         }
+
+        const payload = {
+          jadwal_id: Number(state.selectedJadwalId),
+          tipe,
+          jumlah_opsi,
+          pertanyaan,
+          gambar: draft.gambar,
+          opsi_a, opsi_b, opsi_c, opsi_d, opsi_e,
+          extra_data,
+          kunci_jawaban,
+          bobot,
+          pembahasan
+        };
+
         try {
           if (existing) await api(`/api/soal/${existing.id}`, { method: 'PUT', body: JSON.stringify(payload) });
           else await api('/api/soal', { method: 'POST', body: JSON.stringify(payload) });
           toast('Soal berhasil disimpan.', 'success');
+          closeModal();
+          await loadTabData();
+          render();
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  function showImportWordModal() {
+    if (!state.selectedJadwalId) {
+      return toast('Buat/pilih jadwal ujian terlebih dahulu.', 'warning');
+    }
+    openModal('Impor Soal dari MS Word (.docx)', `
+      <p class="text-sm text-muted">Unggah file <code>.docx</code> yang telah diisi sesuai <strong>Template MS Word SmartCBT</strong> (termasuk gambar di dalamnya), atau tempel teks format template secara langsung.</p>
+      <div class="form-group">
+        <label>Unggah File MS Word (.docx)</label>
+        <input type="file" accept=".docx" class="form-control" id="word-docx-file" />
+      </div>
+      <div class="form-group">
+        <label>Atau Tempel Teks Format Template Word</label>
+        <textarea class="form-control" id="word-raw-text" rows="7" placeholder="=== SOAL ===&#10;TIPE: PG&#10;PERNYATAAN: ...&#10;SOAL: ...&#10;A: ...&#10;B: ...&#10;KUNCI: A"></textarea>
+      </div>
+      <div class="flex-row" style="justify-content:flex-end;">
+        <button class="btn btn-primary" id="btn-run-word-import">Impor ke Bank Soal</button>
+      </div>
+    `, (body) => {
+      let fileBase64 = '';
+      body.querySelector('#word-docx-file').onchange = (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => { fileBase64 = String(reader.result || ''); };
+        reader.readAsDataURL(f);
+      };
+      body.querySelector('#btn-run-word-import').onclick = async () => {
+        const text = body.querySelector('#word-raw-text').value.trim();
+        if (!fileBase64 && !text) {
+          return toast('Pilih file .docx atau tempel teks soal terlebih dahulu.', 'warning');
+        }
+        try {
+          const res = await api('/api/soal/import-word', {
+            method: 'POST',
+            body: JSON.stringify({
+              jadwal_id: Number(state.selectedJadwalId),
+              fileBase64: fileBase64 || undefined,
+              text: fileBase64 ? undefined : text
+            })
+          });
+          toast(res.message, 'success');
           closeModal();
           await loadTabData();
           render();
@@ -958,6 +1292,32 @@
       render();
     };
     document.getElementById('btn-add-soal').onclick = () => showSoalModal();
+    document.getElementById('btn-import-word').onclick = () => showImportWordModal();
+    document.getElementById('btn-dl-word-tpl').onclick = async () => {
+      try {
+        const res = await api('/api/soal/template-word', { raw: true });
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Template_Soal_SmartCBT.docx';
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (err) { toast(err.message, 'error'); }
+    };
+    document.getElementById('btn-export-word').onclick = async () => {
+      if (!state.selectedJadwalId) return toast('Pilih jadwal terlebih dahulu.', 'warning');
+      try {
+        const res = await api(`/api/soal/export-word?jadwal_id=${state.selectedJadwalId}`, { raw: true });
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Bank_Soal_Jadwal_${state.selectedJadwalId}.docx`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (err) { toast(err.message, 'error'); }
+    };
     document.querySelectorAll('.btn-edit-soal').forEach(btn => {
       btn.onclick = () => showSoalModal(state.soalList.find(x => x.id === Number(btn.dataset.id)));
     });
@@ -1618,13 +1978,14 @@
       <div class="exam-layout">
         <div class="card" style="font-size:${ex.fontSize}px;">
           <div class="card-header">
-            <span class="badge badge-primary">Soal No. ${ex.currentIdx + 1} (${esc(q.tipe.toUpperCase())})</span>
+            <span class="badge badge-primary">Soal No. ${ex.currentIdx + 1} (${esc(getTipeLabel(q.tipe))})</span>
             <label class="flex-row" style="cursor:pointer;">
               <input type="checkbox" id="ragu-checkbox" ${isRagu ? 'checked' : ''} />
               <span class="badge badge-warning">Ragu-ragu</span>
             </label>
           </div>
-          ${q.gambar ? `<img src="${esc(q.gambar)}" alt="Lampiran Soal" style="max-width:100%;max-height:280px;border-radius:8px;margin-bottom:14px;" />` : ''}
+          ${q.extra_parsed?.stimulus ? `<div class="stimulus-box">${esc(q.extra_parsed.stimulus)}</div>` : ''}
+          ${q.gambar ? `<img src="${esc(q.gambar)}" alt="Lampiran Soal" style="max-width:100%;max-height:280px;border-radius:8px;margin-bottom:14px;display:block;" />` : ''}
           <div style="margin-bottom:18px;font-weight:500;">${esc(q.pertanyaan)}</div>
           <div id="exam-options-area">${renderQuestionBody(q, savedVal)}</div>
           <div class="flex-row mt-3" style="justify-content:space-between;padding-top:14px;border-top:1px solid var(--border);">

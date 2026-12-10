@@ -793,6 +793,390 @@ function generateDynamicXlsxBuffer({ title, subtitle, sheetName, columns, rows, 
   ]);
 }
 
+// ============================================================================
+// NATIVE OPENXML (.DOCX) TEMPLATE GENERATOR & PARSER
+// ============================================================================
+function xmlUnescape(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function generateWordDocxBuffer({ title, subtitle, paragraphs }) {
+  const bodyParas = [];
+  const addPara = (text, opts = {}) => {
+    const { bold = false, size = 22, color = '1E293B', spaceAfter = 80, bg = '' } = opts;
+    const pPrParts = [`<w:spacing w:after="${spaceAfter}"/>`];
+    if (bg) pPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
+    const rPrParts = [
+      `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>`,
+      `<w:sz w:val="${size}"/>`,
+      `<w:color w:val="${color}"/>`
+    ];
+    if (bold) rPrParts.push('<w:b/>');
+    bodyParas.push(
+      `<w:p><w:pPr>${pPrParts.join('')}</w:pPr><w:r><w:rPr>${rPrParts.join('')}</w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`
+    );
+  };
+
+  if (title) addPara(title, { bold: true, size: 30, color: '1E3A8A', spaceAfter: 60 });
+  if (subtitle) addPara(subtitle, { size: 20, color: '475569', spaceAfter: 180 });
+
+  for (const p of paragraphs) {
+    if (typeof p === 'string') {
+      if (p.startsWith('=== SOAL')) {
+        addPara(p, { bold: true, size: 22, color: '1D4ED8', spaceAfter: 80, bg: 'EFF6FF' });
+      } else if (/^(TIPE|PERNYATAAN|GAMBAR|SOAL|KUNCI|BOBOT|PEMBAHASAN):/i.test(p)) {
+        addPara(p, { bold: true, size: 21, color: '0F172A', spaceAfter: 60 });
+      } else {
+        addPara(p, { size: 21, color: '1E293B', spaceAfter: 60 });
+      }
+    } else {
+      addPara(p.text || '', p);
+    }
+  }
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${bodyParas.join('\n    ')}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+  return createZipBuffer([
+    { name: '[Content_Types].xml', data: contentTypesXml },
+    { name: '_rels/.rels', data: rootRelsXml },
+    { name: 'word/_rels/document.xml.rels', data: docRelsXml },
+    { name: 'word/document.xml', data: documentXml }
+  ]);
+}
+
+function buildWordTemplateParagraphs() {
+  return [
+    'PANDUAN PENGISIAN TEMPLATE SOAL MS WORD SMARTCBT:',
+    '1. Setiap soal diawali baris === SOAL ===',
+    '2. Pilihan TIPE: PG | PG_KOMPLEKS | MENJODOHKAN | BS_3 (B-S Bertingkat 3 Pernyataan)',
+    '3. Urutan bagian soal bergambar: PERNYATAAN -> GAMBAR (sisipkan gambar di bawah baris GAMBAR:) -> SOAL -> Pilihan Jawaban -> KUNCI -> BOBOT -> PEMBAHASAN',
+    '4. Simpan file sebagai .docx lalu unggah melalui menu Impor MS Word di Bank Soal.',
+    '',
+    '=== SOAL ===',
+    'TIPE: PG',
+    'PERNYATAAN: Perhatikan konsep struktur data dasar pada pemrograman komputer berikut.',
+    'GAMBAR: (Opsional - hapus teks ini dan sisipkan gambar dari Insert > Pictures jika soal bergambar)',
+    'SOAL: Struktur data yang bekerja dengan prinsip LIFO (Last In First Out) adalah...',
+    'A: Queue (Antrean)',
+    'B: Stack (Tumpukan)',
+    'C: Linked List',
+    'D: Binary Tree',
+    'E: Graph',
+    'KUNCI: B',
+    'BOBOT: 10',
+    'PEMBAHASAN: Stack menggunakan prinsip LIFO (Last In First Out).',
+    '',
+    '=== SOAL ===',
+    'TIPE: PG_KOMPLEKS',
+    'PERNYATAAN: Dalam arsitektur jaringan TCP/IP terdapat beberapa lapisan protokol.',
+    'SOAL: Manakah yang termasuk protokol pada Application Layer? (Pilih lebih dari 1 jawaban)',
+    'A: HTTP / HTTPS',
+    'B: IP (Internet Protocol)',
+    'C: SSH (Secure Shell)',
+    'D: TCP',
+    'E: Ethernet',
+    'KUNCI: A,C',
+    'BOBOT: 10',
+    'PEMBAHASAN: HTTP/HTTPS dan SSH bekerja pada Application Layer.',
+    '',
+    '=== SOAL ===',
+    'TIPE: MENJODOHKAN',
+    'PERNYATAAN: Setiap teknologi pengembangan web memiliki peran spesifik.',
+    'SOAL: Jodohkanlah teknologi di sebelah kiri dengan fungsi utamanya di sebelah kanan!',
+    '1: HTML | A: Mengatur tampilan dan gaya desain web',
+    '2: CSS | B: Menyusun kerangka struktur halaman web',
+    '3: SQL | C: Mengelola kueri basis data relasional',
+    'KUNCI: 1:B,2:A,3:C',
+    'BOBOT: 10',
+    'PEMBAHASAN: 1-HTML->B, 2-CSS->A, 3-SQL->C.',
+    '',
+    '=== SOAL ===',
+    'TIPE: BS_3',
+    'PERNYATAAN: Evaluasi ketiga pernyataan mengenai basis data dan memori komputer di bawah ini.',
+    'SOAL: Tentukan Benar (B) atau Salah (S) untuk setiap pernyataan berikut!',
+    'P1: Foreign Key digunakan untuk membangun relasi antar tabel.',
+    'P2: RAM bersifat Non-Volatile sehingga datanya tetap ada walau listrik mati.',
+    'P3: Primary Key tidak boleh bernilai NULL dan harus unik.',
+    'KUNCI: 1:B,2:S,3:B',
+    'BOBOT: 10',
+    'PEMBAHASAN: P1 Benar, P2 Salah (RAM bersifat Volatile), P3 Benar.'
+  ];
+}
+
+function parseZipEntries(zipBuf) {
+  const entries = new Map();
+  let eocdOffset = -1;
+  for (let i = zipBuf.length - 22; i >= Math.max(0, zipBuf.length - 65557); i--) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) throw new Error('File bukan arsip .docx yang valid.');
+
+  const totalEntries = zipBuf.readUInt16LE(eocdOffset + 10);
+  let cdOffset = zipBuf.readUInt32LE(eocdOffset + 16);
+
+  for (let idx = 0; idx < totalEntries; idx++) {
+    if (cdOffset + 46 > zipBuf.length || zipBuf.readUInt32LE(cdOffset) !== 0x02014b50) break;
+    const method = zipBuf.readUInt16LE(cdOffset + 10);
+    const compSize = zipBuf.readUInt32LE(cdOffset + 20);
+    const nameLen = zipBuf.readUInt16LE(cdOffset + 28);
+    const extraLen = zipBuf.readUInt16LE(cdOffset + 30);
+    const commentLen = zipBuf.readUInt16LE(cdOffset + 32);
+    const localOffset = zipBuf.readUInt32LE(cdOffset + 42);
+    const name = zipBuf.subarray(cdOffset + 46, cdOffset + 46 + nameLen).toString('utf8');
+
+    if (localOffset + 30 <= zipBuf.length && zipBuf.readUInt32LE(localOffset) === 0x04034b50) {
+      const lNameLen = zipBuf.readUInt16LE(localOffset + 26);
+      const lExtraLen = zipBuf.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+      const compData = zipBuf.subarray(dataStart, dataStart + compSize);
+      let rawData = compData;
+      if (method === 8) rawData = zlib.inflateRawSync(compData);
+      entries.set(name, rawData);
+    }
+
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function parseWordLinesToQuestions(items) {
+  const blocks = [];
+  let cur = null;
+  for (const item of items) {
+    const line = (item.text || '').trim();
+    if (/^===\s*SOAL\s*===/i.test(line)) {
+      if (cur) blocks.push(cur);
+      cur = { lines: [], images: [] };
+      continue;
+    }
+    if (cur) {
+      if (line) cur.lines.push(line);
+      if (item.images && item.images.length > 0) cur.images.push(...item.images);
+    }
+  }
+  if (cur) blocks.push(cur);
+
+  const parsed = [];
+  for (const b of blocks) {
+    let tipe = 'pg';
+    let stimulus = '';
+    let pertanyaan = '';
+    let gambar = b.images[0] || '';
+    const opsi = { A: '', B: '', C: '', D: '', E: '' };
+    const premis = [];
+    const pasangan = [];
+    const pernyataanBS = [];
+    let kunci = '';
+    let bobot = 10;
+    let pembahasan = '';
+    let activeField = '';
+
+    for (const rawLine of b.lines) {
+      const mTipe = rawLine.match(/^TIPE\s*:\s*(.+)$/i);
+      if (mTipe) {
+        const t = mTipe[1].trim().toUpperCase().replace(/[\s-]+/g, '_');
+        if (t.includes('KOMPLEKS')) tipe = 'pg_kompleks';
+        else if (t.includes('JODOH')) tipe = 'menjodohkan';
+        else if (t.includes('BS') || t.includes('BENAR')) tipe = 'bs_3';
+        else tipe = 'pg';
+        activeField = '';
+        continue;
+      }
+      const mStim = rawLine.match(/^PERNYATAAN\s*:\s*(.*)$/i);
+      if (mStim) {
+        const val = mStim[1].trim();
+        stimulus = /^\(Opsional/i.test(val) ? '' : val;
+        activeField = 'stimulus';
+        continue;
+      }
+      const mGam = rawLine.match(/^GAMBAR\s*:\s*(.*)$/i);
+      if (mGam) {
+        const val = mGam[1].trim();
+        if (val && !/^\(Opsional/i.test(val) && (/^(https?:|data:image\/)/i.test(val))) {
+          gambar = val;
+        }
+        activeField = '';
+        continue;
+      }
+      const mSoal = rawLine.match(/^(?:SOAL|PERTANYAAN)\s*:\s*(.*)$/i);
+      if (mSoal) {
+        pertanyaan = mSoal[1].trim();
+        activeField = 'pertanyaan';
+        continue;
+      }
+      const mKunci = rawLine.match(/^KUNCI\s*:\s*(.+)$/i);
+      if (mKunci) { kunci = mKunci[1].trim(); activeField = ''; continue; }
+      const mBobot = rawLine.match(/^BOBOT\s*:\s*(\d+(?:\.\d+)?)/i);
+      if (mBobot) { bobot = Number(mBobot[1]) || 10; activeField = ''; continue; }
+      const mBah = rawLine.match(/^PEMBAHASAN\s*:\s*(.*)$/i);
+      if (mBah) { pembahasan = mBah[1].trim(); activeField = 'pembahasan'; continue; }
+
+      const mMatch = rawLine.match(/^(\d+)\s*[:.]\s*(.+?)\s*\|\s*([A-E])\s*[:.]\s*(.+)$/i);
+      if (mMatch) {
+        premis.push(mMatch[2].trim());
+        pasangan.push(mMatch[4].trim());
+        const letter = mMatch[3].toUpperCase();
+        if (opsi[letter] !== undefined) opsi[letter] = mMatch[4].trim();
+        activeField = '';
+        continue;
+      }
+
+      const mBS = rawLine.match(/^P([1-3])\s*[:.]\s*(.+)$/i);
+      if (mBS) {
+        const idx = Number(mBS[1]) - 1;
+        pernyataanBS[idx] = mBS[2].trim();
+        if (idx === 0) opsi.A = mBS[2].trim();
+        if (idx === 1) opsi.B = mBS[2].trim();
+        if (idx === 2) opsi.C = mBS[2].trim();
+        activeField = '';
+        continue;
+      }
+
+      const mOpt = rawLine.match(/^([A-E])\s*[:.]\s*(.+)$/i);
+      if (mOpt) {
+        opsi[mOpt[1].toUpperCase()] = mOpt[2].trim();
+        activeField = '';
+        continue;
+      }
+
+      if (activeField === 'stimulus') stimulus = stimulus ? `${stimulus}\n${rawLine}` : rawLine;
+      else if (activeField === 'pertanyaan') pertanyaan = pertanyaan ? `${pertanyaan}\n${rawLine}` : rawLine;
+      else if (activeField === 'pembahasan') pembahasan = pembahasan ? `${pembahasan}\n${rawLine}` : rawLine;
+    }
+
+    if (!pertanyaan || !kunci) continue;
+
+    let jumlahOpsi = 5;
+    const extra = {};
+    if (stimulus) extra.stimulus = stimulus;
+
+    if (tipe === 'menjodohkan') {
+      extra.premis = premis;
+      extra.pasangan = pasangan;
+      jumlahOpsi = Math.max(2, Math.min(5, pasangan.length || 3));
+    } else if (tipe === 'bs_3') {
+      extra.mode = 'pernyataan';
+      extra.pernyataan = [
+        pernyataanBS[0] || opsi.A || '',
+        pernyataanBS[1] || opsi.B || '',
+        pernyataanBS[2] || opsi.C || ''
+      ];
+      jumlahOpsi = 3;
+    } else {
+      const filled = ['A', 'B', 'C', 'D', 'E'].filter(k => Boolean(opsi[k])).length;
+      jumlahOpsi = Math.max(3, Math.min(5, filled || 4));
+    }
+
+    parsed.push({
+      tipe,
+      jumlah_opsi: jumlahOpsi,
+      pertanyaan,
+      gambar,
+      opsi_a: opsi.A,
+      opsi_b: opsi.B,
+      opsi_c: opsi.C,
+      opsi_d: opsi.D,
+      opsi_e: opsi.E,
+      extra_data: extra,
+      kunci_jawaban: normalizeAnswer(kunci, tipe),
+      bobot,
+      pembahasan
+    });
+  }
+  return parsed;
+}
+
+function parseDocxQuestions(docxBuffer) {
+  const entries = parseZipEntries(docxBuffer);
+  const docEntry = entries.get('word/document.xml');
+  if (!docEntry) throw new Error('word/document.xml tidak ditemukan di dalam file .docx.');
+
+  const relsMap = new Map();
+  const relsEntry = entries.get('word/_rels/document.xml.rels');
+  if (relsEntry) {
+    const relsXml = relsEntry.toString('utf8');
+    const relMatches = relsXml.matchAll(/<Relationship\b[^>]*>/gi);
+    for (const m of relMatches) {
+      const tag = m[0];
+      const idM = tag.match(/\bId="([^"]+)"/i);
+      const tgtM = tag.match(/\bTarget="([^"]+)"/i);
+      if (idM && tgtM) {
+        const target = tgtM[1].replace(/^\/+/, '');
+        relsMap.set(idM[1], target.startsWith('word/') ? target : `word/${target}`);
+      }
+    }
+  }
+
+  const mimeMap = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml'
+  };
+
+  const docXml = docEntry.toString('utf8');
+  const items = [];
+  const pMatches = docXml.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/gi);
+  for (const pm of pMatches) {
+    const pXml = pm[1];
+    const texts = [];
+    for (const tm of pXml.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/gi)) {
+      texts.push(xmlUnescape(tm[1]));
+    }
+    const imgs = [];
+    for (const im of pXml.matchAll(/\b(?:r:embed|r:id)="([^"]+)"/gi)) {
+      const mediaPath = relsMap.get(im[1]);
+      if (mediaPath && entries.has(mediaPath)) {
+        const ext = path.extname(mediaPath).toLowerCase();
+        const mime = mimeMap[ext];
+        if (mime) {
+          imgs.push(`data:${mime};base64,${entries.get(mediaPath).toString('base64')}`);
+        }
+      }
+    }
+    items.push({ text: texts.join(''), images: imgs });
+  }
+
+  return parseWordLinesToQuestions(items);
+}
+
 function normalizeAnswer(str, tipe = '') {
   if (!str) return '';
   const parts = String(str)
@@ -1701,6 +2085,133 @@ const server = http.createServer(async (req, res) => {
       const id = Number(pathname.split('/').pop());
       db.prepare('DELETE FROM soal WHERE id = ?').run(id);
       return sendJson(res, 200, { message: 'Butir soal berhasil dihapus.' });
+    }
+
+    // TEMPLATE & EXPORT/IMPORT MS WORD (.DOCX) UNTUK BANK SOAL
+    if (pathname === '/api/soal/template-word' && method === 'GET') {
+      if (currentUser.role === 'siswa') return sendJson(res, 403, { error: 'Akses ditolak.' });
+      const cfg = db.prepare('SELECT * FROM pengaturan WHERE id = 1').get() || {};
+      const docxBuf = generateWordDocxBuffer({
+        title: `TEMPLATE BANK SOAL MS WORD - ${cfg.nama_sekolah || 'SMARTCBT'}`,
+        subtitle: 'Mendukung PG, PG Kompleks, Menjodohkan, B-S Bertingkat (3 Pernyataan), & Stimulus Gambar',
+        paragraphs: buildWordTemplateParagraphs()
+      });
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': 'attachment; filename="Template_Soal_SmartCBT.docx"',
+        'Content-Length': docxBuf.length
+      });
+      res.end(docxBuf);
+      return;
+    }
+
+    if (pathname === '/api/soal/export-word' && method === 'GET') {
+      if (currentUser.role === 'siswa') return sendJson(res, 403, { error: 'Akses ditolak.' });
+      const jadwalId = Number(parsedUrl.searchParams.get('jadwal_id'));
+      if (!jadwalId) return sendJson(res, 400, { error: 'Parameter jadwal_id wajib diisi.' });
+      const jadwal = db.prepare('SELECT * FROM jadwal_tes WHERE id = ?').get(jadwalId);
+      if (!jadwal) return sendJson(res, 404, { error: 'Jadwal tidak ditemukan.' });
+      const rows = db.prepare('SELECT * FROM soal WHERE jadwal_id = ? ORDER BY id ASC').all(jadwalId);
+      const paragraphs = [];
+      rows.forEach((q, idx) => {
+        let extra = {};
+        try { extra = JSON.parse(q.extra_data || '{}'); } catch {}
+        paragraphs.push(`=== SOAL ===`);
+        paragraphs.push(`TIPE: ${q.tipe.toUpperCase()}`);
+        if (extra.stimulus) paragraphs.push(`PERNYATAAN: ${extra.stimulus}`);
+        if (q.gambar) paragraphs.push(`GAMBAR: ${q.gambar.startsWith('data:') ? '(Lampiran gambar tersimpan di sistem)' : q.gambar}`);
+        paragraphs.push(`SOAL: ${q.pertanyaan}`);
+        if (q.tipe === 'menjodohkan' && Array.isArray(extra.premis)) {
+          extra.premis.forEach((pr, i) => {
+            const letter = String.fromCharCode(65 + i);
+            const ps = (extra.pasangan && extra.pasangan[i]) || '';
+            paragraphs.push(`${i + 1}: ${pr} | ${letter}: ${ps}`);
+          });
+        } else if (q.tipe === 'bs_3' && extra.mode === 'pernyataan' && Array.isArray(extra.pernyataan)) {
+          extra.pernyataan.forEach((st, i) => {
+            paragraphs.push(`P${i + 1}: ${st}`);
+          });
+        } else {
+          ['A', 'B', 'C', 'D', 'E'].slice(0, q.jumlah_opsi || 5).forEach(l => {
+            const val = q['opsi_' + l.toLowerCase()];
+            if (val) paragraphs.push(`${l}: ${val}`);
+          });
+        }
+        paragraphs.push(`KUNCI: ${q.kunci_jawaban}`);
+        paragraphs.push(`BOBOT: ${q.bobot}`);
+        if (q.pembahasan) paragraphs.push(`PEMBAHASAN: ${q.pembahasan}`);
+        if (idx < rows.length - 1) paragraphs.push('');
+      });
+
+      const docxBuf = generateWordDocxBuffer({
+        title: `BANK SOAL: ${jadwal.nama_ujian}`,
+        subtitle: `Total ${rows.length} Butir Soal`,
+        paragraphs: paragraphs.length > 0 ? paragraphs : ['Belum ada soal pada jadwal ini.']
+      });
+      const safeName = (jadwal.nama_ujian || 'Bank_Soal').replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': `attachment; filename="Bank_Soal_${safeName}.docx"`,
+        'Content-Length': docxBuf.length
+      });
+      res.end(docxBuf);
+      return;
+    }
+
+    if (pathname === '/api/soal/import-word' && method === 'POST') {
+      if (currentUser.role === 'siswa') return sendJson(res, 403, { error: 'Akses ditolak.' });
+      const { jadwal_id, fileBase64, text } = await parseBody(req);
+      if (!jadwal_id) return sendJson(res, 400, { error: 'Jadwal ujian tujuan wajib dipilih.' });
+
+      let questions = [];
+      if (fileBase64) {
+        const cleanB64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '');
+        const buf = Buffer.from(cleanB64, 'base64');
+        questions = parseDocxQuestions(buf);
+      } else if (text) {
+        const items = String(text).split(/\r?\n/).map(line => ({ text: line, images: [] }));
+        questions = parseWordLinesToQuestions(items);
+      } else {
+        return sendJson(res, 400, { error: 'Silakan unggah file .docx atau tempel teks template Word.' });
+      }
+
+      if (questions.length === 0) {
+        return sendJson(res, 400, { error: 'Tidak ditemukan blok soal valid (pastikan diawali baris === SOAL ===, SOAL:, dan KUNCI:).' });
+      }
+
+      const stmt = db.prepare(`
+        INSERT INTO soal (jadwal_id, tipe, jumlah_opsi, pertanyaan, gambar, opsi_a, opsi_b, opsi_c, opsi_d, opsi_e, extra_data, kunci_jawaban, bobot, pembahasan)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      db.exec('BEGIN TRANSACTION;');
+      try {
+        for (const q of questions) {
+          stmt.run(
+            Number(jadwal_id),
+            q.tipe,
+            q.jumlah_opsi,
+            q.pertanyaan,
+            q.gambar || '',
+            q.opsi_a || '',
+            q.opsi_b || '',
+            q.opsi_c || '',
+            q.opsi_d || '',
+            q.opsi_e || '',
+            JSON.stringify(q.extra_data || {}),
+            q.kunci_jawaban,
+            Number(q.bobot || 10),
+            q.pembahasan || ''
+          );
+        }
+        db.exec('COMMIT;');
+      } catch (err) {
+        db.exec('ROLLBACK;');
+        throw err;
+      }
+      return sendJson(res, 200, {
+        importedCount: questions.length,
+        message: `Berhasil mengimpor ${questions.length} butir soal dari MS Word!`
+      });
     }
 
     // SISWA EXAM PORTAL ENDPOINTS
